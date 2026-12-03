@@ -46,15 +46,29 @@ remaining errors are Business vs Sci/Tech articles.
 
 ## Run
 
-**Training:** open `setfit_finetuning_guide.ipynb` (or `setfit_agnews_colab.ipynb`) in Google Colab
-with a T4 GPU and run all cells.
+### Option 1 - Google Colab (recommended)
+Use the new guide notebook **`setfit_finetuning_guide.ipynb`**: open it in Google Colab, select
+`Runtime -> Change runtime type -> T4 GPU` and run all cells (about 40-50 min). Every step is explained,
+and all results, plots and trained models are saved to Google Drive.
 
-**Locally:**
-```bash
-python -m venv .venv && .venv/Scripts/activate      # Windows; use .venv/bin/activate on Linux/macOS
-pip install -r requirements.txt
-python scripts/phase0_check_env.py                  # then phase1 ... phase9
-```
+### Option 2 - your own laptop / PC with a GPU
+If your machine has a GPU, you can train locally instead. The code picks the device automatically:
+NVIDIA GPU (CUDA, with fp16 mixed precision) > Intel GPU (XPU) > Apple Silicon (MPS) > CPU.
+Training on a CPU only works, but is very slow - use Colab in that case.
+
+1. Install the PyTorch build for your GPU first (see https://pytorch.org/get-started/locally/):
+   ```bash
+   # NVIDIA (CUDA):   pip install torch --index-url https://download.pytorch.org/whl/cu124
+   # Intel GPU (XPU): pip install torch --index-url https://download.pytorch.org/whl/xpu
+   ```
+2. Install the rest and run the phases in order:
+   ```bash
+   python -m venv .venv && .venv/Scripts/activate      # Windows; use .venv/bin/activate on Linux/macOS
+   pip install -r requirements.txt
+   python scripts/phase0_check_env.py                  # checks that the GPU is found
+   python scripts/phase1_prepare_data.py               # ... then phase2 ... phase9
+   ```
+   Phase 0 prints which device will be used - make sure it says `cuda`, `xpu` or `mps`, not `cpu`.
 
 **UI** (needs a trained model in `deploy/model`, `outputs/final/setfit_model` or `results/models/setfit_final`):
 ```bash

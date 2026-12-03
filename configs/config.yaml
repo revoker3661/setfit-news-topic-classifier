@@ -1,0 +1,98 @@
+# Single source of truth for every phase.
+# Each run copies this file into its own output folder, so every result can be traced to its exact settings.
+
+project:
+  name: agnews-setfit
+  seed: 42
+
+paths:
+  data_dir: ag-news-topic-classification-processed
+  train_file: train_small.csv
+  test_file: test_small.csv        # LOCKED: only used for the final evaluation (Phase 8)
+  processed_dir: data/processed    # Phase 1 writes cleaned train/test + data report here
+  splits_dir: data/splits          # Phase 2 writes the fixed train/validation split here
+  output_dir: outputs              # every run gets its own timestamped sub-folder
+  final_dir: outputs/final         # Phase 7 final model + refit baselines, Phase 8 test report
+  deploy_dir: deploy               # Phase 9 packaged model, model card and demo app
+
+data:
+  text_column: text
+  label_column: label
+  label_name_column: label_name
+  label_offset: 1                  # raw labels are 1-4; they are shifted to 0-3 for training
+  labels: [World, Sports, Business, Sci/Tech]   # position = label id after the shift
+
+preprocessing:                     # Phase 1 (rules live in src/preprocessing.py)
+  strip_source_tags: false         # true removes "(Reuters) -" style tags; kept by default (optional ablation)
+  min_words: 3                     # training texts shorter than this are dropped
+
+split:
+  val_size: 0.15                   # 3400 train / 600 validation (150 per class)
+  stratify: true
+
+baselines:                         # Phase 3 - hyperparameters chosen by cross-validation on TRAIN only
+  cv_folds: 5
+  tfidf:
+    ngram_range: [[1, 1], [1, 2]]
+    min_df: 2
+    C: [0.5, 1, 2, 5, 10, 20]
+  embedding_probe:                 # frozen embeddings + logistic regression (also used in Phase 4)
+    C: [0.1, 0.5, 1, 2, 5, 10]
+    encode_batch_size: 64
+
+model:
+  # Phase 4 compares candidates with a cheap frozen-embedding probe on validation,
+  # then `name` is fixed to the winner. Only that one model is fine-tuned with SetFit.
+  # All are standard Sentence-Transformers models that need no input prefix (so SetFit can use them as-is).
+  candidates:
+    - sentence-transformers/all-MiniLM-L12-v2   #  33M params - small/fast reference
+    - sentence-transformers/all-mpnet-base-v2   # 110M - classic SetFit backbone
+    - BAAI/bge-base-en-v1.5                     # 110M
+    - thenlper/gte-base                         # 110M
+    - BAAI/bge-large-en-v1.5                    # 335M - ~3x slower to fine-tune
+  selection_tie_margin: 0.005      # if a faster model is within 0.5 pp CV accuracy of the best, prefer it
+  name: thenlper/gte-base          # chosen in Phase 4 (highest 5-fold CV accuracy; see outputs/model_selection.json)
+  max_seq_length: 128              # 95% of texts are < ~80 tokens
+
+setfit:                            # Phase 5 starting values, tuned in Phase 6
+  # Stage A - contrastive fine-tuning of the embedding model (CosineSimilarityLoss on sentence pairs)
+  batch_size: 16                   # pairs per step
+  num_epochs: 1
+  max_steps: 1000                  # caps training at max_steps * batch_size = 16,000 pairs
+  body_learning_rate: 2.0e-5
+  warmup_proportion: 0.1
+  sampling_strategy: oversampling  # balance positive (same label) and negative (different label) pairs
+  # Validation during training: contrastive loss on validation pairs -> keep the best checkpoint
+  eval_steps: 250
+  eval_max_steps: 50               # score 50 * batch_size = 800 validation pairs per evaluation (keeps it fast)
+  logging_steps: 50
+  # Stage B - classification head on the fine-tuned embeddings (scikit-learn LogisticRegression)
+  head_C: 1.0
+  head_max_iter: 2000
+  use_amp: auto                    # fp16 mixed precision: auto = on for NVIDIA GPUs (Colab T4, ~2-3x faster), off on Intel/CPU
+
+tuning:                            # Phase 6 - every decision made on VALIDATION only
+  n_trials: 6                      # total trials incl. the ones already saved in outputs/optuna_setfit.db (reused)
+  time_budget_min: 8               # no NEW search trial starts after this many minutes
+  max_pairs_per_trial: 16000       # skip configs costing more than max_steps x batch_size pairs (2000x16, 1000x32, ...)
+  search_space:
+    body_learning_rate: [1.0e-5, 2.0e-5, 3.0e-5, 5.0e-5]
+    max_steps: [500, 1000, 2000]
+    batch_size: [16, 32]
+    head_C: [0.1, 1.0, 10.0]
+  top_k_for_seeds: 1               # best config re-run with eval.n_seeds seeds (mean +/- std); cached runs are reused
+  learning_curve:
+    enabled: true
+    per_class: [8, 16, 64, all]    # examples per class; 'all' reuses the search run (no extra training)
+    num_iterations: 20             # SetFit paper heuristic for small data: steps = 20 * 2 * n / batch_size
+
+eval:
+  metrics: [accuracy, f1_macro]
+  n_seeds: 2                       # best config is re-run with this many seeds (mean +/- std)
+  bootstrap_samples: 1000          # for the test-set confidence interval
+
+smoke_test:                        # Phase 0 only: tiny run to prove the pipeline works
+  model: sentence-transformers/paraphrase-MiniLM-L3-v2
+  examples_per_class: 8
+  batch_size: 8
+  max_steps: 10

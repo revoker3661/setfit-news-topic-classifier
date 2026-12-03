@@ -66,13 +66,50 @@ The only thing that differs per machine is **which PyTorch build you install** (
 Python 3.10-3.12 recommended.
 
 **Step 1 - get the code and the data**
+
+Open a terminal (Windows: PowerShell, macOS: Terminal) in the folder where you keep your projects, e.g. `Downloads`:
 ```bash
+# 1. download the code - creates the project folder "setfit-news-topic-classifier"
 git clone https://github.com/revoker3661/setfit-news-topic-classifier.git
+
+# 2. go INTO the project folder. Every later command (data, venv, phases) is run from here.
 cd setfit-news-topic-classifier
+
+# 3. download the dataset - run it from the project folder, NOT from somewhere else.
+#    It creates the sub-folder "ag-news-topic-classification-processed" right inside the project,
+#    which is exactly where the code looks for it (configs/config.yaml -> paths.data_dir).
 git clone https://huggingface.co/datasets/Thisisruiii/ag-news-topic-classification-processed
+```
+You do **not** need to `cd` into the data folder - `git clone` creates it for you and you stay in the project folder.
+Afterwards the project must look like this:
+```
+setfit-news-topic-classifier/          <- you are here (the "project folder")
+  ag-news-topic-classification-processed/
+    train_small.csv                    <- 4,000 training articles
+    test_small.csv                     <- 1,000 test articles
+  configs/  scripts/  src/  ...
+  README.md
+```
+Check it (should list both CSV files):
+```bash
+ls ag-news-topic-classification-processed        # Windows PowerShell and macOS/Linux
+```
+If you ever end up in the wrong folder, `cd ..` goes one level up; run `pwd` to see where you are.
+The project folder is the one that contains `README.md` and the `scripts` folder.
+
+*If `git clone` of the dataset fails* (no git, or the CSV files are only a few lines of text - an unfinished
+Git LFS download), download it with Python instead. Run this **after Step 2** (it needs the installed
+libraries), from the project folder:
+```bash
+python -c "from huggingface_hub import snapshot_download; snapshot_download('Thisisruiii/ag-news-topic-classification-processed', repo_type='dataset', local_dir='ag-news-topic-classification-processed')"
 ```
 
 **Step 2 - create the environment and install PyTorch for your hardware**
+
+Still in the **project folder** (the same terminal as Step 1). The virtual environment `.venv` is created inside
+the project folder and keeps this project's libraries separate from the rest of your computer. After activating it,
+your prompt starts with `(.venv)` - every later command must be run in a terminal where `(.venv)` is shown.
+When you open a new terminal later, `cd` into the project folder and activate it again (only the activate line).
 
 *Windows (PowerShell)*
 ```powershell

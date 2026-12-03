@@ -61,14 +61,37 @@ Training on a CPU only works, but is very slow - use Colab in that case.
    # NVIDIA (CUDA):   pip install torch --index-url https://download.pytorch.org/whl/cu124
    # Intel GPU (XPU): pip install torch --index-url https://download.pytorch.org/whl/xpu
    ```
-2. Install the rest and run the phases in order:
+2. Get the code and the data, and install the rest:
    ```bash
+   git clone https://github.com/revoker3661/setfit-news-topic-classifier.git
+   cd setfit-news-topic-classifier
    python -m venv .venv && .venv/Scripts/activate      # Windows; use .venv/bin/activate on Linux/macOS
-   pip install -r requirements.txt
-   python scripts/phase0_check_env.py                  # checks that the GPU is found
-   python scripts/phase1_prepare_data.py               # ... then phase2 ... phase9
+   pip install -r requirements.txt                     # after the PyTorch install from step 1
+   git clone https://huggingface.co/datasets/Thisisruiii/ag-news-topic-classification-processed
    ```
-   Phase 0 prints which device will be used - make sure it says `cuda`, `xpu` or `mps`, not `cpu`.
+3. Run the phases **in order**, one command each (see below).
+
+## Phase by phase: what to run and what to expect
+
+Every run writes a folder `outputs/<timestamp>_<phase>/` with its log, plots and metrics, and adds its scores to
+`outputs/results.csv` (the leaderboard). Times are for a Colab T4 GPU; the numbers are from the reference run
+(yours will be very close, not identical).
+
+| Phase | Command | What you should see |
+|---|---|---|
+| 0 | `python scripts/phase0_check_env.py` | `PHASE 0 PASSED` with the device (`cuda` / `xpu` / `mps`), library versions, data schema check and a tiny training run done twice with the same result. Use `--skip-smoke` to skip the mini training. ~1 min |
+| 1 | `python scripts/phase1_prepare_data.py` | ~2,100 train texts repaired (`#39;` -> `'`, `quot;` -> `"` ...), 0 duplicates / label conflicts / train-test leakage, ~0.2% of texts longer than 128 tokens. Writes `data/processed/` + `token_lengths.png`. < 1 min |
+| 2 | `python scripts/phase2_split.py` | `train=3400, val=600` (850 / 150 per class), `[PASS] no overlap between train / val / test`. Writes `data/splits/`. The split is frozen: running it again says `unchanged (reproducible)`. Seconds |
+| 3 | `python scripts/phase3_baselines.py` | Validation accuracy: majority class **0.25**, TF-IDF + LogReg **~0.89**, frozen embeddings + LogReg **~0.90**, plus confusion matrices. ~2 min |
+| 4 | `python scripts/phase4_select_model.py` | 5 embedding models ranked by 5-fold CV, `CHOSEN: thenlper/gte-base` (CV ~0.903), McNemar test vs the runner-up (top models are statistically tied), `model_comparison.png`. ~5 min (models are downloaded once) |
+| 5 | `python scripts/phase5_train_setfit.py` | Contrastive training log (`precision=fp16` on NVIDIA), validation loss every 250 steps, best checkpoint step, then SetFit **validation accuracy ~0.91** and the gain over the same model frozen. `training_curve.png`, model saved in the run folder. ~4 min |
+| 6 | `python scripts/phase6_tune.py` | Optuna trials with validation accuracy each, then a seed check: `WINNER {...} val acc ~0.91 +/- 0.02 | Phase 7 will train N steps`, learning curve (8 / 16 / 64 / all examples per class). Writes `outputs/best_params.json`. ~15-25 min (time-budgeted, resumable) |
+| 7 | `python scripts/phase7_final_model.py` | Final SetFit model trained on train + val (4,000 articles) with the best settings, TF-IDF and frozen baselines refit on the same data. Writes `outputs/final/`. ~5 min |
+| 8 | `python scripts/phase8_test_eval.py` | **The one-time test evaluation**: SetFit **~0.909** test accuracy [95% CI ~0.89-0.93], frozen ~0.90, TF-IDF ~0.88, McNemar p-values, calibration (ECE ~0.05), top confusions (Business <-> Sci/Tech). Writes `outputs/final/test_report.md` and locks the test set (re-running only shows the stored result). ~1 min |
+| 9 | `python scripts/phase9_package.py` | Builds `deploy/` (model, model card `README.md`, demo app), `reproduces Phase 8 predictions: 100.0%` (packaged model reproduces the Phase 8 predictions), example predictions and latency. ~1 min |
+
+After Phase 9, start the UI (next section). If a phase stops with an error, the message says what is missing
+(usually: an earlier phase was not run yet).
 
 **UI** (needs a trained model in `deploy/model`, `outputs/final/setfit_model` or `results/models/setfit_final`):
 ```bash

@@ -52,24 +52,78 @@ Use the new guide notebook **`setfit_finetuning_guide.ipynb`**: open it in Googl
 and all results, plots and trained models are saved to Google Drive.
 
 ### Option 2 - your own laptop / PC with a GPU
-If your machine has a GPU, you can train locally instead. The code picks the device automatically:
-NVIDIA GPU (CUDA, with fp16 mixed precision) > Intel GPU (XPU) > Apple Silicon (MPS) > CPU.
-Training on a CPU only works, but is very slow - use Colab in that case.
+If your machine has a GPU, you can train locally instead. **No code changes are needed** to switch between
+GPUs: `get_device()` in `src/utils.py` picks the device automatically, in this order:
 
-1. Install the PyTorch build for your GPU first (see https://pytorch.org/get-started/locally/):
-   ```bash
-   # NVIDIA (CUDA):   pip install torch --index-url https://download.pytorch.org/whl/cu124
-   # Intel GPU (XPU): pip install torch --index-url https://download.pytorch.org/whl/xpu
-   ```
-2. Get the code and the data, and install the rest:
-   ```bash
-   git clone https://github.com/revoker3661/setfit-news-topic-classifier.git
-   cd setfit-news-topic-classifier
-   python -m venv .venv && .venv/Scripts/activate      # Windows; use .venv/bin/activate on Linux/macOS
-   pip install -r requirements.txt                     # after the PyTorch install from step 1
-   git clone https://huggingface.co/datasets/Thisisruiii/ag-news-topic-classification-processed
-   ```
-3. Run the phases **in order**, one command each (see below).
+| Device | Hardware | Notes |
+|---|---|---|
+| `cuda` | NVIDIA GPU (Windows / Linux) | fastest; fp16 mixed precision is switched on automatically (`setfit.use_amp: auto`) |
+| `xpu` | Intel GPU - Arc, Core Ultra (Windows / Linux) | full precision; works, slower than NVIDIA |
+| `mps` | Apple Silicon - M1/M2/M3/M4 (macOS) | full precision |
+| `cpu` | anything else | works, but training is very slow - use Colab instead |
+
+The only thing that differs per machine is **which PyTorch build you install** (step 2 below).
+Python 3.10-3.12 recommended.
+
+**Step 1 - get the code and the data**
+```bash
+git clone https://github.com/revoker3661/setfit-news-topic-classifier.git
+cd setfit-news-topic-classifier
+git clone https://huggingface.co/datasets/Thisisruiii/ag-news-topic-classification-processed
+```
+
+**Step 2 - create the environment and install PyTorch for your hardware**
+
+*Windows (PowerShell)*
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+# pick ONE PyTorch build:
+pip install torch --index-url https://download.pytorch.org/whl/cu124   # NVIDIA GPU (CUDA)
+pip install torch --index-url https://download.pytorch.org/whl/xpu     # Intel GPU (XPU)
+pip install torch --index-url https://download.pytorch.org/whl/cpu     # no GPU
+pip install -r requirements.txt
+```
+If PowerShell blocks `Activate.ps1`, run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+*macOS (Terminal)*
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install torch                     # Apple Silicon: includes MPS GPU support; Intel Mac: CPU only
+pip install -r requirements.txt
+export PYTORCH_ENABLE_MPS_FALLBACK=1  # lets the few operations MPS does not support run on the CPU
+```
+On an Intel Mac there is no usable GPU for PyTorch - use Colab for training.
+
+*Linux*: same as macOS, but install the CUDA build for an NVIDIA GPU
+(`pip install torch --index-url https://download.pytorch.org/whl/cu124`).
+
+**Step 3 - check which device will be used**
+```bash
+python scripts/phase0_check_env.py
+```
+The report shows the device. It must say `cuda`, `xpu` or `mps` if you want GPU training. If it says `cpu`
+although you have a GPU, the CPU-only PyTorch build is installed - reinstall the right one from step 2.
+
+**Step 4 - run the phases in order**, one command each (see the next section).
+
+#### Forcing a device (optional)
+- **Use the CPU even though a GPU is present** - hide the GPU before running a phase:
+  ```powershell
+  # Windows PowerShell
+  $env:CUDA_VISIBLE_DEVICES = ""                 # hides an NVIDIA GPU
+  $env:ONEAPI_DEVICE_SELECTOR = "!level_zero:*"  # hides an Intel GPU
+  ```
+  ```bash
+  # macOS / Linux
+  export CUDA_VISIBLE_DEVICES=""
+  ```
+  (On a Mac the MPS GPU cannot be hidden this way; just use it - it is the faster option anyway.)
+- **Turn mixed precision off on NVIDIA** (e.g. if you see NaN losses): set `use_amp: false` under `setfit:`
+  in `configs/config.yaml`.
+- **Memory errors on a small GPU**: lower `setfit.batch_size` (e.g. 8) in `configs/config.yaml`.
+- To undo a forced device, close the terminal (or remove the variables) and open a new one.
 
 ## Phase by phase: what to run and what to expect
 
